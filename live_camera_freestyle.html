@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#130d20">
+<title>Live Freestyle Camera</title>
+<style>
+:root{color-scheme:dark;--bg:#100b19;--panel:#1b1428;--line:#3b2a55;--purple:#b58cff;--pink:#ff75c8;--muted:#b9accb}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at top,#2a1740 0,#100b19 55%);color:#fff;font:16px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;min-height:100vh}
+main{max-width:760px;margin:auto;padding:22px 16px 40px}.brand{font-size:12px;letter-spacing:.18em;color:var(--purple);font-weight:800}.title{font-size:clamp(30px,8vw,46px);line-height:1.02;margin:8px 0}.sub{color:var(--muted);line-height:1.45;margin:0 0 18px}
+.panel{background:rgba(27,20,40,.94);border:1px solid var(--line);border-radius:20px;padding:14px;margin:12px 0;box-shadow:0 12px 32px #0005}
+.camera{position:relative;overflow:hidden;border-radius:15px;background:#08060d;aspect-ratio:4/3;display:grid;place-items:center}
+video{width:100%;height:100%;object-fit:cover;transform:scaleX(-1)}.camera .hint{position:absolute;inset:auto 12px 12px;background:#08060dcc;border:1px solid #ffffff22;border-radius:12px;padding:9px 11px;font-size:12px;color:#eee}
+.status{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:13px;margin:12px 2px}.dot{width:8px;height:8px;border-radius:50%;background:#7a6b8c}.dot.live{background:#50e3a4;box-shadow:0 0 12px #50e3a4}
+.actions{display:flex;gap:9px;flex-wrap:wrap}.btn{border:0;border-radius:13px;padding:13px 16px;font-weight:750;font-size:15px;background:linear-gradient(120deg,#a879ff,#e36ac9);color:#170d22;flex:1;min-width:120px}.btn.secondary{background:#302440;color:#fff;border:1px solid #59436f}.btn:disabled{opacity:.45}
+.small{font-size:12px;color:var(--muted);line-height:1.45}.sectionhead{display:flex;justify-content:space-between;align-items:center;gap:8px;font-weight:800;margin-bottom:10px}.tag{font-size:11px;color:#e6d2ff;background:#392653;border-radius:999px;padding:5px 9px}
+.words{display:flex;gap:7px;flex-wrap:wrap;min-height:32px}.word{padding:6px 9px;border-radius:9px;background:#30213f;border:1px solid #59416d;color:#f4eaff;font-size:13px}
+.rap{font-size:19px;line-height:1.65;white-space:pre-wrap;min-height:115px}.rap .line{display:block;margin:0 0 7px}.empty{color:#9e90ae;font-style:italic;font-size:15px}
+.foot{color:#9e90ae;font-size:11px;text-align:center;margin-top:18px}
+</style>
+</head>
+<body>
+<main>
+  <div class="brand">POCKET CYPHER LAB</div>
+  <h1 class="title">LIVE CAMERA<br><span style="color:#c49aff">FREESTYLE.</span></h1>
+  <p class="sub">Point your camera at words. The scanner catches them and flips them into a constantly evolving freestyle.</p>
+
+  <section class="panel">
+    <div class="camera">
+      <video id="video" autoplay playsinline muted></video>
+      <div class="hint" id="cameraHint">Camera preview appears here. Tap Start scanning to begin.</div>
+    </div>
+    <div class="status"><span class="dot" id="dot"></span><span id="status">Camera is off</span></div>
+    <div class="actions">
+      <button class="btn" id="start">Start scanning</button>
+      <button class="btn secondary" id="stop" disabled>Stop</button>
+    </div>
+    <p class="small">Hold the phone steady and keep the words well-lit. iPhone Safari will ask for camera permission.</p>
+  </section>
+
+  <section class="panel">
+    <div class="sectionhead">WORDS DETECTED <span class="tag" id="count">0 words</span></div>
+    <div class="words" id="words"><span class="empty">Your scanned words will show up here…</span></div>
+  </section>
+
+  <section class="panel">
+    <div class="sectionhead">YOUR FREESTYLE <span class="tag" id="vibe">Waiting for words</span></div>
+    <div class="rap" id="rap"><span class="empty">Aim at a sign, page, label, or anything with text. Your bars will appear here.</span></div>
+    <div class="actions">
+      <button class="btn secondary" id="speak">Read bars aloud</button>
+      <button class="btn secondary" id="clear">Clear words</button>
+    </div>
+  </section>
+  <p class="foot">Live OCR runs in your browser using Tesseract.js. Camera frames are processed on-device by this page; no video is uploaded by this demo.</p>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+<script>
+(() => {
+ const video=document.getElementById('video'), startBtn=document.getElementById('start'), stopBtn=document.getElementById('stop');
+ const statusEl=document.getElementById('status'), dot=document.getElementById('dot'), wordsEl=document.getElementById('words');
+ const rapEl=document.getElementById('rap'), countEl=document.getElementById('count'), vibeEl=document.getElementById('vibe'), hint=document.getElementById('cameraHint');
+ let stream=null, worker=null, scanTimer=null, busy=false, allWords=[], lastRap='', lastSpeech='';
+ const stopWords=new Set(('the and for that with this from have your you are was were has had but not all can will one two three into out about then than they them their there here what when where who how why its our his her she him he it a an to of in on at by is be as or if we i me my do did so up down over under after before very more most some any each also just').split(' '));
+ const funny=[
+  w=>`I came for the ${w[0]}, left with a whole parade,`,
+  w=>`That ${w[1]||w[0]} got more plot than the plans I made,`,
+  w=>`I’m serving hot bars, no microwave, no shame,`,
+  w=>`Even the dictionary just asked for my name.`
+ ];
+ const serious=[
+  w=>`I turn ${w[0]} to a spark, let it light up the page,`,
+  w=>`Every word is a step, every thought is a stage,`,
+  w=>`I build from the letters, make a rhythm from the noise,`,
+  w=>`One camera, one vision, now the whole room hears the voice.`
+ ];
+ const rhymes={light:['night','sight','bright'],day:['way','play','stay'],time:['rhymes','climb','shine'],word:['heard','third','curved'],fire:['higher','wire','inspire'],dream:['team','scheme','stream'],game:['flame','name','aim'],love:['above','enough','glove'],life:['strife','right','light'],blue:['true','new','crew']};
+ function cleanWords(text){
+   return [...new Set((text.toLowerCase().match(/[a-z]{3,}/g)||[]).filter(w=>!stopWords.has(w)&&w.length<18))];
+ }
+ function makeRap(){
+   if(allWords.length===0)return;
+   const chosen=allWords.slice(-8), w=chosen.length?chosen:['vision'];
+   const funnyMode=Math.random()<.5, templates=funnyMode?funny:serious;
+   let lines=templates.map(fn=>fn(w));
+   const key=w[w.length-1], rhyme=(rhymes[key]||['flow','glow','show'])[Math.floor(Math.random()*3)];
+   lines.push(`You gave me “${key}” — I gave it a glow,`);
+   lines.push(`Now I’m switching the rhythm while the new words flow.`);
+   lastRap=lines.join('\n'); rapEl.textContent=lastRap;
+   vibeEl.textContent=funnyMode?'Chaotic mode':'Serious mode';
+ }
+ function renderWords(){
+   countEl.textContent=allWords.length+' words';
+   wordsEl.innerHTML='';
+   if(!allWords.length){wordsEl.innerHTML='<span class="empty">Your scanned words will show up here…</span>';return;}
+   allWords.slice(-24).forEach(w=>{const s=document.createElement('span');s.className='word';s.textContent=w;wordsEl.appendChild(s)});
+ }
+ async function scan(){
+   if(busy||!worker||!video.videoWidth)return;
+   busy=true;
+   try{
+     const c=document.createElement('canvas'); c.width=960; c.height=Math.round(960*video.videoHeight/video.videoWidth);
+     const ctx=c.getContext('2d');ctx.drawImage(video,0,0,c.width,c.height);
+     const result=await worker.recognize(c);
+     const found=cleanWords(result.data.text);
+     let added=false;
+     for(const w of found){if(!allWords.includes(w)){allWords.push(w);added=true}}
+     if(allWords.length>60)allWords=allWords.slice(-60);
+     if(added){renderWords();makeRap();statusEl.textContent='Scanning live · found '+found.length+' readable words';}
+   }catch(e){statusEl.textContent='Scanner hiccup — keep the text steady and try again.'}
+   finally{busy=false}
+ }
+ async function start(){
+   if(!navigator.mediaDevices?.getUserMedia){statusEl.textContent='Camera access is unavailable here. Open this page in Safari over HTTPS.';return}
+   startBtn.disabled=true;statusEl.textContent='Requesting camera permission…';
+   try{
+     stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'environment'},width:{ideal:1280},height:{ideal:720}}});
+     video.srcObject=stream;await video.play();hint.style.display='none';
+     statusEl.textContent='Loading text scanner…';
+     if(!window.Tesseract)throw new Error('OCR library did not load. Check your internet connection.');
+     worker=await Tesseract.createWorker('eng',1,{logger:m=>{if(m.status==='recognizing text')statusEl.textContent='Reading the camera… '+Math.round((m.progress||0)*100)+'%'}});
+     dot.classList.add('live');statusEl.textContent='Scanning live — point at some words';stopBtn.disabled=false;
+     scanTimer=setInterval(scan,1800);scan();
+   }catch(e){
+     statusEl.textContent=e.name==='NotAllowedError'?'Camera permission was denied. Allow camera access in iPhone Settings or Safari website settings.':(e.message||'Could not start camera.');
+     startBtn.disabled=false;if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;
+   }
+ }
+ async function stop(){
+   clearInterval(scanTimer);scanTimer=null;
+   if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;video.srcObject=null;
+   if(worker){await worker.terminate();worker=null}
+   dot.classList.remove('live');statusEl.textContent='Camera is off';hint.style.display='block';
+   startBtn.disabled=false;stopBtn.disabled=true;
+ }
+ startBtn.addEventListener('click',start);stopBtn.addEventListener('click',stop);
+ document.getElementById('clear').addEventListener('click',()=>{allWords=[];renderWords();rapEl.innerHTML='<span class="empty">Words cleared. Point the camera at something new.</span>';vibeEl.textContent='Waiting for words';lastRap=''});
+ document.getElementById('speak').addEventListener('click',()=>{if(!lastRap)return;if(!('speechSynthesis'in window)){statusEl.textContent='Text-to-speech is not supported in this browser.';return}speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(lastRap.replace(/\n/g,'. '));u.rate=1.02;u.pitch=.92;speechSynthesis.speak(u)});
+ renderWords();
+})();
+</script>
+</body>
+</html>
